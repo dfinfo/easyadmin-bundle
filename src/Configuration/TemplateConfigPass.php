@@ -244,6 +244,12 @@ class TemplateConfigPass implements ConfigPassInterface
     private function findFirstExistingTemplate(array $templatePaths, $isFieldTemplateFragment = false)
     {
         foreach ($templatePaths as $templatePath) {
+            // un chemin nul ne peut correspondre à aucun template ; le laisser passer
+            // déclenche « str_replace(): Passing null to parameter #3 » depuis PHP 8.1.
+            if (null === $templatePath) {
+                continue;
+            }
+
             // template name normalization code taken from \Twig_Loader_Filesystem::normalizeName()
             $templatePath = preg_replace('#/{2,}#', '/', str_replace('\\', '/', $templatePath));
             $namespace = \Twig_Loader_Filesystem::MAIN_NAMESPACE;

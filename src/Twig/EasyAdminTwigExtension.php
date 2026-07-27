@@ -33,7 +33,10 @@ class EasyAdminTwigExtension extends \Twig_Extension
     private $debug;
     private $logoutUrlGenerator;
 
-    public function __construct(ConfigManager $configManager, PropertyAccessor $propertyAccessor, EasyAdminRouter $easyAdminRouter, $debug = false, $logoutUrlGenerator)
+    // $logoutUrlGenerator porte une valeur par défaut : un paramètre requis placé après
+    // un paramètre optionnel est déprécié depuis PHP 8. Le service fournit toujours les
+    // cinq arguments (services.xml), la signature reste donc équivalente à l'appel réel.
+    public function __construct(ConfigManager $configManager, PropertyAccessor $propertyAccessor, EasyAdminRouter $easyAdminRouter, $debug = false, $logoutUrlGenerator = null)
     {
         $this->configManager = $configManager;
         $this->propertyAccessor = $propertyAccessor;
