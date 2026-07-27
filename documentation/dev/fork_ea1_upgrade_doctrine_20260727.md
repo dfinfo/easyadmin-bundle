@@ -209,17 +209,37 @@ Le passage `Controller` → `AbstractController` est le seul point non mécaniqu
 
 ## 7. Plan proposé
 
-| Étape | Contenu | Portée | Risque |
+| Étape | Contenu | Portée | Statut |
 |---|---|---|---|
-| 1 | Fork : `replace` + `doctrine-bundle ^1.2 \|\| ^2.0` + les 2 fichiers `Persistence` | fork seul | faible |
-| 2 | Tag `dfinfo/easyadmin-bundle` v1.17.26 | fork seul | nul |
-| 3 | Renommer le namespace dans les 11 fichiers hors fork | 1 bundle + 7 apps | faible, mécanique |
-| 4 | App pilote (ATD30 ou CAUE64) : bascule sur le fork, `common ^3.0.3`, `composer update --no-install` | 1 app | à recetter |
-| 5 | Recette end-user (`/crawler-caue`) sur l'app pilote | 1 app | — |
-| 6 | Généralisation aux 31 autres apps | 32 apps | faible après pilote |
-| 7 | `pagerfanta` 2.7.3 (indépendant, peut être fait avant) | toutes | faible |
+| 1 | Fork : `replace` + `doctrine-bundle ^1.2 \|\| ^2.0` + les 2 fichiers `Persistence` | fork seul | **fait** |
+| 2 | Tag `dfinfo/easyadmin-bundle` 1.17.26, poussé | fork seul | **fait** |
+| 3 | Renommer le namespace dans les 11 fichiers hors fork | 1 bundle + 7 apps | **fait**, non commité |
+| 3 bis | Retrait de weasyprint (`framework-bundle` 0.1.219 + 6 `composer.json` + 5 `bundles.php` + 1 yaml) | 1 bundle + 6 apps | **fait** |
+| 4 | Pilote **CAUE32** : bascule fork, `common ^3.0.3`, `orm 2.9.*`, dev aligné | 1 app | **fait**, commité |
+| 5 | Recette end-user sur le pilote | 1 app | **fait** — 89/91 en 200 |
+| 6 | Généralisation aux 31 autres apps | 31 apps | à faire |
+| 7 | `pagerfanta` 2.7.3 (indépendant) | toutes | à faire |
 
-À l'issue de l'étape 6, les 3 packages `php ^7.x` ont disparu et `composer install` peut tourner sans `--ignore-platform-req=php`.
+### Séquence par app, pour l'étape 6
+
+Ordre impératif — les points 1 et 2 doivent précéder le `composer update` :
+
+1. `git mv config/routes/easy_admin.yaml config/routes/zz_easy_admin.yaml` (échappe à la recipe Flex)
+2. `config/bundles.php` : retirer `DoctrineCacheBundle` (31 apps concernées) ; vérifier que `EasyAdminBundle` est en namespace `EasyCorp`
+3. `composer.json` : `easycorp/easyadmin-bundle` → `dfinfo/easyadmin-bundle ^1.17` + repo VCS https `no-api`, `doctrine/common ^3.0.3`, `doctrine/orm 2.9.*`
+4. `composer_dev.json` : mêmes cibles, fork en repo `path` + symlink, `php ^8.3` et `config.platform` pour les apps prod2
+5. `composer update --no-install --no-scripts` (prod) puis `COMPOSER=composer_dev.json composer update --no-scripts` (dev)
+6. **Contrôler `config/bundles.php`** : Flex y ajoute une ligne EasyAdmin en fin de fichier (doublon ou ordre inversé selon l'app) → une seule ligne, avant `DfinfoEasyAdminExtensionsBundle`
+7. `cache:clear` dans le container, contrôle de la route `easyadmin` (doit rendre `/admin/`), recette end-user depuis le menu réel — **listes ET actions `new`/`edit`** (les listes n'instancient pas le form type, elles ne révèlent pas l'inversion d'ordre)
+
+### Pièges par app, à vérifier avant l'update
+
+| Point | Symptôme si négligé | Apps concernées |
+|---|---|---|
+| `require.php` en `^7.4` avec `config.platform: 8.3` | résolution impossible : « Root composer.json requires php ^7.4 but your php version (8.3; overridden via config.platform) » | **CAUE11 (corrigé), 17, 38, 87** |
+| `composer_dev.json` désaligné de `composer.json` (ex. `doctrine-bundle: ^1.1`) | le dev résout une version différente de la prod (1.6.13 vs 2.5.7) → autowiring `Doctrine\Persistence\ManagerRegistry` en échec | vu sur CAUE11 — à comparer clé par clé sur chaque app |
+
+À l'issue de l'étape 6, plus aucun package ne déclare de contrainte excluant PHP 8.3 et `composer install` tourne sans `--ignore-platform-req=php`.
 
 **Recette prioritaire** (là où EA touche Doctrine) : listes et pagination, recherche (`src/Search/QueryBuilder.php`, `Paginator.php`), formulaires d'association (`EntityTypeConfigurator`, `AutocompleteTypeConfigurator`), autocomplétion, et le type-guessing de formulaire.
 
@@ -255,6 +275,55 @@ Conséquence : deux contraintes racine à poser dans le `composer.json` de chaqu
 "doctrine/common": "^3.0.3",   // était ^2.13
 "doctrine/orm": "2.9.*",       // était ^2.7 — borne volontaire, sinon composer prend 2.20
 ```
+
+## 8 bis. Pilote CAUE32 — exécuté le 2026-07-27
+
+Fork taggé **1.17.26** et poussé ; `framework-bundle` **0.1.219** (retrait weasyprint) ; `composer.json` **et** `composer_dev.json` de CAUE32 alignés (fork en repo `path` + symlink côté dev, VCS https + `no-api` côté prod).
+
+Lock de prod résolu **sans `--ignore-platform-req`** : 165 → 160 packages, **aucun package hors contrat PHP 8.3**.
+
+Recette end-user (`/run-caue`, dev docker PHP 8.3), en partant du **menu réel** — 91 entités :
+
+| Résultat | Nb | Détail |
+|---|---|---|
+| HTTP 200 | **89** | listes EA de 11 domaines (base, cc, sensib, cp, grh, conges, calendar, cotis, tps, convention, budget) |
+| HTTP 403 | 1 | `conges_personnel_has_compteur_init` — action `list` en `disabled_actions`, comportement voulu |
+| HTTP 500 | 1 | `conges_demande_conges_indiv` sous `dev@df-info.com` (pas de fiche annuaire) — **faux positif connu** ; rend « Mes demandes de congés » sous `f.poulle@caue32.fr` |
+
+Rendu visuel vérifié (screenshot) : liste, menu, pagination (1-15 sur 1081), actions et profil corrects.
+
+Contrôles complémentaires : `cache:clear` OK en PHP 8.3 ; `doctrine:schema:validate` remonte des erreurs de mapping **préexistantes** (CAUE11, toujours en ORM 2.7.5, remonte exactement les mêmes).
+
+### Deux points découverts, structurants pour la généralisation
+
+1. **`DoctrineCacheBundle` dans `config/bundles.php`** — présent dans **31 apps** du périmètre (toutes sauf CAUE32, corrigée). Le package disparaît avec `doctrine-bundle` 2.x : la ligne doit être retirée **dans le même mouvement**, sinon boot fatal.
+2. **Symfony Flex supprime `config/routes/easy_admin.yaml`** — piège majeur. En retirant `easycorp/easyadmin-bundle` du lock, le `composer update` déclenche l'« unconfigure » de sa recipe, qui supprime ce fichier et la ligne correspondante de `bundles.php` (même mécanisme pour `doctrine-cache-bundle`). Or ce fichier importe `@EasyAdminBundle/Controller/AdminController.php` avec `prefix: /admin`, et comme il est chargé après `99_dfinfo_cauepilote_base.yaml`, sa définition de la route nommée `easyadmin` l'emporte. Sans lui :
+
+   | | Route `easyadmin` | Contrôleur |
+   |---|---|---|
+   | avec le fichier | `/admin/` | `EasyCorp\…\AdminController::indexAction` |
+   | sans le fichier | **`/admin/base/`** | `Base\Controller\EasyAdmin\OrganismeHasContactController::indexAction` |
+
+   L'URL du backend change et le contrôleur par défaut devient un contrôleur métier. L'app continue de fonctionner (les liens du menu sont générés), mais tout favori ou lien externe vers `/admin/?entity=…` tombe en 404.
+
+   **Flex touche aussi `config/bundles.php`** (confirmé sur CAUE11, 2026-07-27). Le fork déclarant `replace: easycorp/easyadmin-bundle`, Flex enchaîne `unconfigure` (retrait de la ligne) puis `configure` (ré-ajout **en fin de fichier**, sous le nom de classe porté par la recipe). Résultat selon l'app :
+
+   | App | Effet observé |
+   |---|---|
+   | CAUE32 | ligne `EasyCorp\…` déplacée en fin → **inversion de l'ordre** avec `DfinfoEasyAdminExtensionsBundle` → `ArgumentCountError` sur toutes les actions `new`/`edit` |
+   | CAUE11 | ligne `JavierEguiluz\…` **ajoutée en doublon** → `Trying to register two bundles with the same name "EasyAdminBundle"` |
+
+   ⇒ **Après chaque `composer update` de bascule, contrôler `config/bundles.php` : une seule ligne EasyAdmin, et positionnée AVANT `DfinfoEasyAdminExtensionsBundle`.** L'ordre compte : les extensions DI sont chargées dans cet ordre et la dernière définition de service l'emporte.
+
+   **Parade appliquée : renommer le fichier en `config/routes/zz_easy_admin.yaml`, AVANT la bascule.** `Flex\Configurator\AbstractConfigurator::removeFiles()` supprime par chemin exact (`file_exists()` puis `unlink()`), sans motif ni contrôle de contenu — sous un autre nom, le fichier est invisible pour la recipe. Le préfixe `zz_` préserve l'ordre de chargement, qui doit rester postérieur à `99_dfinfo_cauepilote_base.yaml`.
+
+   Vérifié : une fois le package absent du lock, un nouveau `composer update` ne resupprime rien (l'unconfigure ne se déclenche qu'au retrait). Le risque ne porte donc que sur **le premier update de chaque app** — d'où le renommage préalable, qui l'annule.
+
+3. **CAUE32 chargeait `JavierEguiluz\Bundle\EasyAdminBundle\EasyAdminBundle`** (namespace déprécié depuis EA 1.16), seule des 32 apps. Corrigé en `EasyCorp\...`. Le fork fournit les deux (`class_alias` en fin de `src/EasyAdminBundle.php`), donc c'était fonctionnel mais divergent. Aucun autre usage du namespace legacy dans le code des apps et bundles.
+
+### Rappel sur le nommage du fork
+
+Le fork change le **package Composer** (`easycorp/easyadmin-bundle` → `dfinfo/easyadmin-bundle`), **pas le namespace PHP** (`EasyCorp\Bundle\EasyAdminBundle\` inchangé). C'est ce qui rend la bascule transparente : `bundles.php`, les imports d'`EasyAdminEvents`, l'alias Twig `@EasyAdmin/…` et la config `easy_admin:` restent identiques. Vérifié au runtime : la classe résout vers `df-info/src/EasyAdminBundle/src/EasyAdminBundle.php`, et `vendor/easycorp/` n'existe plus.
 
 ## 9. Ce qui reste à vérifier
 
