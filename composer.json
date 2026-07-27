@@ -12,10 +12,10 @@
         }
     ],
     "require": {
-        "php": ">=5.3.0",
+        "php": "^7.2 || ^8.0",
         "doctrine/cache": "~1.5",
         "doctrine/dbal": "~2.3",
-        "doctrine/doctrine-bundle": "~1.2",
+        "doctrine/doctrine-bundle": "^1.2 || ^2.0",
         "doctrine/orm": "~2.3",
         "pagerfanta/pagerfanta": "~1.0,>=1.0.1|~2.0",
         "psr/log": "^1.0",
@@ -53,6 +53,9 @@
     },
     "conflict": {
         "symfony/http-kernel": ">=5.0"
+    },
+    "replace": {
+        "easycorp/easyadmin-bundle": "1.17.25"
     },
     "config": {
         "sort-packages": true
