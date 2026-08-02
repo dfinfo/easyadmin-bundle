@@ -224,6 +224,7 @@ Le passage `Controller` → `AbstractController` est le seul point non mécaniqu
 
 Ordre impératif — les points 1 et 2 doivent précéder le `composer update` :
 
+0. **Scan des API Doctrine supprimées** sur le `src/` de l'app *et* sur les bundles qu'elle installe (cf. § « Scan préalable » ci-dessous) — à faire avant tout, les corrections sont rétro-compatibles et peuvent être livrées sans attendre la bascule
 1. `git mv config/routes/easy_admin.yaml config/routes/zz_easy_admin.yaml` (échappe à la recipe Flex)
 2. `config/bundles.php` : retirer `DoctrineCacheBundle` (31 apps concernées) ; vérifier que `EasyAdminBundle` est en namespace `EasyCorp`
 3. `composer.json` : `easycorp/easyadmin-bundle` → `dfinfo/easyadmin-bundle ^1.17` + repo VCS https `no-api`, `doctrine/common ^3.0.3`, `doctrine/orm 2.9.*`
@@ -238,6 +239,28 @@ Ordre impératif — les points 1 et 2 doivent précéder le `composer update` :
 |---|---|---|
 | `require.php` en `^7.4` avec `config.platform: 8.3` | résolution impossible : « Root composer.json requires php ^7.4 but your php version (8.3; overridden via config.platform) » | **CAUE11 (corrigé), 17, 38, 87** |
 | `composer_dev.json` désaligné de `composer.json` (ex. `doctrine-bundle: ^1.1`) | le dev résout une version différente de la prod (1.6.13 vs 2.5.7) → autowiring `Doctrine\Persistence\ManagerRegistry` en échec | vu sur CAUE11 — à comparer clé par clé sur chaque app |
+
+### Scan préalable des API Doctrine supprimées (étape 0)
+
+Ajouté le **2026-08-02**, après deux régressions découvertes en production sur caue11. La bascule monte `doctrine-bundle` 1.12.13 → 2.5.7 : du code jusque-là seulement déprécié devient **fatal**, et le symptôme n'apparaît que sur l'app basculée, une par une, en production.
+
+Deux contrôles, à passer sur `src/` de l'app **et** sur les bundles qu'elle installe :
+
+```bash
+# C — type-hints devenus non injectables (le plus large)
+grep -rn --include=*.php 'Symfony\\Bridge\\Doctrine\\RegistryInterface' <chemins>
+
+# B — méthodes supprimées de DoctrineBundle\Registry (à qualifier par récepteur)
+grep -rnE --include=*.php '\->(getEntityManager|getEntityManagers|getEntityManagerForClass|getEntityManagerNames|getDefaultEntityManagerName|resetEntityManager|getEntityNamespace)\(' <chemins>
+```
+
+**Rubrique C** — `Registry` n'implémente plus `Symfony\Bridge\Doctrine\RegistryInterface` en doctrine-bundle 2.x (l'interface existe toujours, plus aucune classe ne l'implémente) ⇒ tout service type-hinté ainsi devient non injectable. Remplacer par `Doctrine\Persistence\ManagerRegistry`, interface parente satisfaite par **les deux** piles.
+
+**Rubrique B** — ne retenir que les appels portant sur un `ManagerRegistry`. Sur `EntityRepository` (`$this->`), `QueryBuilder` (`$qb->`) et `LifecycleEventArgs` (`$args->`), `getEntityManager()` existe toujours en ORM 2.9.6 : ce sont des faux positifs. Corriger les vrais en `getManager()`.
+
+Les deux corrections sont **rétro-compatibles** (`getManager()` et `ManagerRegistry` existent aussi en doctrine-bundle 1.x) : elles se livrent aux 32 apps sans attendre leur bascule.
+
+Audit complet du parc au 2026-08-02 — méthode, diff d'API vérifié vendor contre vendor, et les 11 fichiers corrigés : `df-info/cauepilote/claude-documentation/audit_apis_doctrine_supprimees_fork_20260802.md`, script réutilisable `scan_doctrine.sh` à côté. Le parc est propre à cette date ; le scan reste à repasser sur le bundle `dashboard` (sources absentes du checkout local) et sur tout code ajouté depuis.
 
 À l'issue de l'étape 6, plus aucun package ne déclare de contrainte excluant PHP 8.3 et `composer install` tourne sans `--ignore-platform-req=php`.
 
