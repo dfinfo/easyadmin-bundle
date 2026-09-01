@@ -11,7 +11,7 @@
 
 namespace EasyCorp\Bundle\EasyAdminBundle\Exception;
 
-use Symfony\Component\Debug\Exception\FlattenException as BaseFlattenException;
+use Symfony\Component\ErrorHandler\Exception\FlattenException as BaseFlattenException;
 
 /**
  * @author Maxime Steinhausser <maxime.steinhausser@gmail.com>

@@ -21,7 +21,7 @@ use EasyCorp\Bundle\EasyAdminBundle\Exception\NoEntitiesConfiguredException;
 use EasyCorp\Bundle\EasyAdminBundle\Exception\UndefinedEntityException;
 use EasyCorp\Bundle\EasyAdminBundle\Form\Util\LegacyFormHelper;
 use Pagerfanta\Pagerfanta;
-use Symfony\Bundle\FrameworkBundle\Controller\Controller;
+use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\EventDispatcher\GenericEvent;
 use Symfony\Component\Form\Form;
 use Symfony\Component\Form\FormBuilder;
@@ -39,7 +39,7 @@ use Symfony\Component\Routing\Annotation\Route;
  *
  * @author Javier Eguiluz <javier.eguiluz@gmail.com>
  */
-class AdminController extends Controller
+class AdminController extends AbstractController
 {
     /** @var array The full configuration of the entire backend */
     protected $config;
@@ -136,7 +136,7 @@ class AdminController extends Controller
         $subject = isset($arguments['paginator']) ? $arguments['paginator'] : $arguments['entity'];
         $event = new GenericEvent($subject, $arguments);
 
-        $this->get('event_dispatcher')->dispatch($eventName, $event);
+        $this->get('event_dispatcher')->dispatch($event, $eventName);
     }
 
     /**
@@ -894,6 +894,26 @@ class AdminController extends Controller
     {
         return $this->render($templatePath, $parameters);
     }
+
+    /**
+     * {@inheritdoc}
+     *
+     * AbstractController::get() ne resout que les services declares ici. Les identifiants
+     * ci-dessous sont ceux historiquement recuperes via $this->get() dans ce controleur et
+     * dans les controleurs applicatifs qui en heritent.
+     */
+    public static function getSubscribedServices()
+    {
+        return array_merge(parent::getSubscribedServices(), array(
+            'event_dispatcher' => '?'.\Symfony\Contracts\EventDispatcher\EventDispatcherInterface::class,
+            'easyadmin.config.manager' => '?'.\EasyCorp\Bundle\EasyAdminBundle\Configuration\ConfigManager::class,
+            'easyadmin.autocomplete' => '?'.\EasyCorp\Bundle\EasyAdminBundle\Search\Autocomplete::class,
+            'easyadmin.paginator' => '?'.\EasyCorp\Bundle\EasyAdminBundle\Search\Paginator::class,
+            'easyadmin.query_builder' => '?'.\EasyCorp\Bundle\EasyAdminBundle\Search\QueryBuilder::class,
+            'easy_admin.property_accessor' => '?'.\Symfony\Component\PropertyAccess\PropertyAccessorInterface::class,
+        ));
+    }
+
 }
 
 class_alias('EasyCorp\Bundle\EasyAdminBundle\Controller\AdminController', 'JavierEguiluz\Bundle\EasyAdminBundle\Controller\AdminController', false);

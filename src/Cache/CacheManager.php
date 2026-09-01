@@ -11,32 +11,38 @@
 
 namespace EasyCorp\Bundle\EasyAdminBundle\Cache;
 
-use Doctrine\Common\Cache\FilesystemCache;
+use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 
 /**
  * It provides a file system based cache exposing methods with the same names
- * as in the PSR-6 Cache standard. This will simplify the eventual replacement
- * of Doctrine Cache by Symfony Cache.
+ * as in the PSR-6 Cache standard.
+ *
+ * Depuis le portage Symfony 5, l'implementation s'appuie sur le composant Cache de
+ * Symfony et non plus sur Doctrine\Common\Cache\FilesystemCache, retire en
+ * doctrine/cache 2.0 (et paquet abandonne). L'API publique (getItem, hasItem, save)
+ * est inchangee : elle renvoie et accepte directement des valeurs, pas des CacheItem.
  */
-class CacheManager extends FilesystemCache
+class CacheManager
 {
+    /** @var FilesystemAdapter */
+    private $pool;
+
     public function __construct($cacheDir)
     {
-        if (isset($_SERVER['APP_ENV']) && 'dev' === $_SERVER['APP_ENV']) {
-            parent::__construct($cacheDir, self::EXTENSION, 0000);
-        } else {
-            parent::__construct($cacheDir);
-        }
+        $this->pool = new FilesystemAdapter('', 0, $cacheDir);
     }
 
     /**
      * @param string $key
      *
-     * @return mixed
+     * @return mixed La valeur mise en cache, ou false si absente (comportement
+     *               historique de Doctrine\Common\Cache::fetch()).
      */
     public function getItem($key)
     {
-        return parent::fetch($key);
+        $item = $this->pool->getItem($this->normalizeKey($key));
+
+        return $item->isHit() ? $item->get() : false;
     }
 
     /**
@@ -46,7 +52,7 @@ class CacheManager extends FilesystemCache
      */
     public function hasItem($key)
     {
-        return parent::contains($key);
+        return $this->pool->hasItem($this->normalizeKey($key));
     }
 
     /**
@@ -58,7 +64,27 @@ class CacheManager extends FilesystemCache
      */
     public function save($key, $item, $lifetime = 0)
     {
-        return parent::save($key, $item, $lifetime);
+        $cacheItem = $this->pool->getItem($this->normalizeKey($key));
+        $cacheItem->set($item);
+
+        if ($lifetime > 0) {
+            $cacheItem->expiresAfter($lifetime);
+        }
+
+        return $this->pool->save($cacheItem);
+    }
+
+    /**
+     * PSR-6 interdit les caracteres {}()/\@: dans une cle ; les cles historiques
+     * d'EasyAdmin ne les utilisent pas, mais on securise le portage.
+     *
+     * @param string $key
+     *
+     * @return string
+     */
+    private function normalizeKey($key)
+    {
+        return preg_replace('#[{}()/\\\\@:]#', '_', (string) $key);
     }
 }
 
