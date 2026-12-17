@@ -217,7 +217,7 @@ Le passage `Controller` → `AbstractController` est le seul point non mécaniqu
 | 3 bis | Retrait de weasyprint (`framework-bundle` 0.1.219 + 6 `composer.json` + 5 `bundles.php` + 1 yaml) | 1 bundle + 6 apps | **fait** |
 | 4 | Pilote **CAUE32** : bascule fork, `common ^3.0.3`, `orm 2.9.*`, dev aligné | 1 app | **fait**, commité |
 | 5 | Recette end-user sur le pilote | 1 app | **fait** — 89/91 en 200 |
-| 6 | Généralisation aux 31 autres apps | 31 apps | à faire |
+| 6 | Généralisation aux 31 autres apps | 31 apps | en cours — **CAUE30 et ATD30 basculées, recettées et déployées en prod2 le 04/09/2026** (crawler : 147 OK et 119 OK, 0 KO) ; **CAUE27 basculée et recettée le 04/09/2026** (première app prod1, commit `9898ced` branche `upgrade`, déploiement en cours) ; **CAUE64 basculée, recettée et déployée en prod2 le 09/09/2026** ; **CAUE31 basculée et recettée le 17/09/2026** (prod1, non déployée) ; reste 23 apps |
 | 7 | `pagerfanta` 2.7.3 (indépendant) | toutes | à faire |
 
 ### Séquence par app, pour l'étape 6
@@ -228,9 +228,9 @@ Ordre impératif — les points 1 et 2 doivent précéder le `composer update` :
 1. `git mv config/routes/easy_admin.yaml config/routes/zz_easy_admin.yaml` (échappe à la recipe Flex)
 2. `config/bundles.php` : retirer `DoctrineCacheBundle` (31 apps concernées) ; vérifier que `EasyAdminBundle` est en namespace `EasyCorp`
 3. `composer.json` : `easycorp/easyadmin-bundle` → `dfinfo/easyadmin-bundle ^1.17` + repo VCS https `no-api`, `doctrine/common ^3.0.3`, `doctrine/orm 2.9.*`
-4. `composer_dev.json` : mêmes cibles, fork en repo `path` + symlink, `php ^8.3` et `config.platform` pour les apps prod2
-5. `composer update --no-install --no-scripts` (prod) puis `COMPOSER=composer_dev.json composer update --no-scripts` (dev)
-6. **Contrôler `config/bundles.php`** : Flex y ajoute une ligne EasyAdmin en fin de fichier (doublon ou ordre inversé selon l'app) → une seule ligne, avant `DfinfoEasyAdminExtensionsBundle`
+4. `composer_dev.json` : mêmes cibles, fork en repo `path` + symlink, `php ^8.3` et `config.platform` pour les apps prod2 — **pour une app prod1, garder `php ^7.4` et `config.platform: 7.4` dans les deux composer** (cf. § 8 ter) ; dans tous les cas, comparer les deux fichiers **clé par clé**, c'est le désalignement le plus coûteux du chantier
+5. `composer update --no-install --no-scripts` (prod) puis `COMPOSER=composer_dev.json composer update` (dev, via `devops/scripts/dcomp.sh`). ⚠ **`--no-scripts` ne protège PAS de Flex** : Flex est un *plugin* Composer, pas un script post-install — un update lancé avec ce drapeau déroule quand même les recipes (constaté sur CAUE64, 09/09/2026). Ce qui protège réellement, c'est **`--no-install`** : sans installation, pas de plugin actif. C'est donc l'update **dev** qui touche `bundles.php` et pose les artefacts, l'update prod n'écrivant que le lock.
+6. **Contrôler `config/bundles.php` en DIFFANT LE FICHIER ENTIER** (`git diff config/bundles.php`), pas en greppant les lignes attendues : Flex y ajoute une ligne EasyAdmin en fin de fichier (doublon ou ordre inversé selon l'app) → une seule ligne, avant `DfinfoEasyAdminExtensionsBundle` ; **et il peut en ajouter d'autres**, pour tout package requis par `composer_dev.json` mais absent de `composer.json` (cf. CAUE31, § 8 quater)
 7. `cache:clear` dans le container, contrôle de la route `easyadmin` (doit rendre `/admin/`), recette end-user depuis le menu réel — **listes ET actions `new`/`edit`** (les listes n'instancient pas le form type, elles ne révèlent pas l'inversion d'ordre)
 
 ### Pièges par app, à vérifier avant l'update
@@ -238,7 +238,11 @@ Ordre impératif — les points 1 et 2 doivent précéder le `composer update` :
 | Point | Symptôme si négligé | Apps concernées |
 |---|---|---|
 | `require.php` en `^7.4` avec `config.platform: 8.3` | résolution impossible : « Root composer.json requires php ^7.4 but your php version (8.3; overridden via config.platform) » | **CAUE11 (corrigé), 17, 38, 87** |
-| `composer_dev.json` désaligné de `composer.json` (ex. `doctrine-bundle: ^1.1`) | le dev résout une version différente de la prod (1.6.13 vs 2.5.7) → autowiring `Doctrine\Persistence\ManagerRegistry` en échec | vu sur CAUE11 — à comparer clé par clé sur chaque app |
+| `composer_dev.json` désaligné de `composer.json` (ex. `doctrine-bundle: ^1.1`) | le dev résout une version différente de la prod (1.6.13 vs 2.5.7) → autowiring `Doctrine\Persistence\ManagerRegistry` en échec | vu sur CAUE11 et **CAUE27** (le plus désaligné : `doctrine-bundle ^1.1`, `orm 2.7.5`, `common 2.13.3` épinglés, `php ^7.2.15`, `name` en `cauepilote-caue54`) — à comparer clé par clé sur chaque app |
+| Artefacts posés par les recipes pendant l'update dev | `config/packages/test/doctrine.yaml` (recipe `doctrine-bundle >=2.3`) **détourne la base de test** vers `main_test…` ; `compose.yaml` / `compose.override.yaml` et `src/{Controller,Entity}/.gitignore` polluent le dépôt | vu sur **CAUE27** — nettoyer après l'update, et ajouter `/symfony_dev.lock` au `.gitignore` |
+| **Flex dépaquette les metapackages** encore requis par l'app | l'update **réussit** et écrit le lock, puis Flex remplace dans `composer.json` `api-platform/api-pack`, `symfony/serializer-pack`, `symfony/twig-pack` par leurs composants — dont certains **sans borne haute** (`api-platform/doctrine-orm: *`, `api-platform/symfony: *`, `symfony/orm-pack: *`). L'update **suivant** échoue alors sur *api-platform/doctrine-orm … require php >=8.1* | vu sur **CAUE31** (17/09/2026) — ne concerne que les apps qui requièrent encore des packs ; les apps déjà basculées étaient toutes dépaquetées |
+| **Une ligne `bundles.php` apparaît pour un package requis en DEV seulement** | le kernel boote en dev mais **pas en prod** : *Class '…' not found* au premier `cache:clear`, `post-install-cmd` en échec code 255, app au sol | vu sur **CAUE31** : `Dfinfo\TbiBundle\DfinfoTbiBundle`, requis par `composer_dev.json` seul et retiré de la prod par la migration tbi 1.6. **Origine de l'écriture non élucidée** (cf. § 8 quater). Contrôler `bundles.php` par un diff complet |
+| `autoload-dev` de `composer_dev.json` incomplet | invisible tant que l'autoloader dev n'est pas re-dumpé ; après l'update, PHPUnit ne démarre plus : *Class "…\Tests\Functional\AppWebTestCase" not found* | vu sur **CAUE31** — le mapping des tests de bundle (`Dfinfo\Cauepilote\CongesBundle\Tests\` → `tests/conges-bundle/`) n'existait que dans `composer.json` |
 
 ### Scan préalable des API Doctrine supprimées (étape 0)
 
@@ -340,13 +344,190 @@ Contrôles complémentaires : `cache:clear` OK en PHP 8.3 ; `doctrine:schema:val
 
    **Parade appliquée : renommer le fichier en `config/routes/zz_easy_admin.yaml`, AVANT la bascule.** `Flex\Configurator\AbstractConfigurator::removeFiles()` supprime par chemin exact (`file_exists()` puis `unlink()`), sans motif ni contrôle de contenu — sous un autre nom, le fichier est invisible pour la recipe. Le préfixe `zz_` préserve l'ordre de chargement, qui doit rester postérieur à `99_dfinfo_cauepilote_base.yaml`.
 
-   Vérifié : une fois le package absent du lock, un nouveau `composer update` ne resupprime rien (l'unconfigure ne se déclenche qu'au retrait). Le risque ne porte donc que sur **le premier update de chaque app** — d'où le renommage préalable, qui l'annule.
+   Vérifié : une fois le package absent du lock, un nouveau `composer update` ne resupprime pas le
+   **fichier de routes** (l'unconfigure ne se déclenche qu'au retrait), et le renommage préalable en
+   `zz_` annule ce risque-là de toute façon.
+
+   ⚠ **Correction du 04/09/2026 — `config/bundles.php`, lui, reste exposé à CHAQUE `composer update`
+   ultérieur.** La formulation précédente (« le risque ne porte que sur le premier update de chaque
+   app ») était fausse pour ce fichier. Constaté sur CAUE30 : `bundles.php` a été contrôlé et trouvé
+   propre juste après l'update de bascule, puis c'est un update **ultérieur et sans aucun rapport**
+   (ajout de `twig/string-extra` au `composer_dev.json`) qui a réintroduit la ligne
+   `JavierEguiluz\…\EasyAdminBundle` en fin de fichier ⇒ *Trying to register two bundles with the
+   same name "EasyAdminBundle"*, toute l'app en 500 — y compris des écrans qu'on croyait valider.
+
+   Conséquence pratique : **contrôler `bundles.php` après chaque `composer update` de l'app**, pas
+   seulement après celui de la bascule, et se méfier d'une recette passée entre deux updates. Le
+   symptôme est franc (fatal au boot), mais il se déclenche à un moment où l'on ne surveille plus ce
+   fichier. Aucune parade équivalente au `zz_` n'existe ici : la recipe vise la classe du bundle, pas
+   un chemin.
 
 3. **CAUE32 chargeait `JavierEguiluz\Bundle\EasyAdminBundle\EasyAdminBundle`** (namespace déprécié depuis EA 1.16), seule des 32 apps. Corrigé en `EasyCorp\...`. Le fork fournit les deux (`class_alias` en fin de `src/EasyAdminBundle.php`), donc c'était fonctionnel mais divergent. Aucun autre usage du namespace legacy dans le code des apps et bundles.
 
 ### Rappel sur le nommage du fork
 
 Le fork change le **package Composer** (`easycorp/easyadmin-bundle` → `dfinfo/easyadmin-bundle`), **pas le namespace PHP** (`EasyCorp\Bundle\EasyAdminBundle\` inchangé). C'est ce qui rend la bascule transparente : `bundles.php`, les imports d'`EasyAdminEvents`, l'alias Twig `@EasyAdmin/…` et la config `easy_admin:` restent identiques. Vérifié au runtime : la classe résout vers `df-info/src/EasyAdminBundle/src/EasyAdminBundle.php`, et `vendor/easycorp/` n'existe plus.
+
+## 8 ter. CAUE27 — première app **prod1 / PHP 7.4** (2026-09-04)
+
+Toutes les apps basculées jusqu'ici visaient PHP 8.3 (prod2), ce qui laissait ouverte la question du
+parc prod1 — 19 apps. CAUE27 la tranche : **la cible du § 2 tient telle quelle sur PHP 7.4**, sans la
+moindre adaptation. `php` reste `^7.4` et `config.platform` `7.4` dans les **deux** composer, l'ORM
+2.9.6 déclarant `php ^7.1 || ^8.0` et doctrine-bundle 2.5.7 `php ^7.1 || ^8.0`. Résolution passée
+**sans `--ignore-platform-req`**, comme sur prod2.
+
+⚠ **Ne pas confondre avec le passage à PHP 8**, qui relève du chantier `/migrate-app-prod1-prod2`.
+Monter `require.php` à `^8.3` sur une app encore servie en 7.4 la casserait. La ligne « `require.php`
+en `^7.4` avec `config.platform: 8.3` » du tableau des pièges ne vise que les apps **déjà migrées
+vers prod2** dont le `require` n'avait pas suivi (CAUE17, CAUE87) — pas les apps prod1.
+
+Côté outillage, rien à adapter : `devops/scripts/dcomp.sh` résout déjà sous PHP 7.4
+(`prooph/composer:7.4`).
+
+### Quel update expose `config/bundles.php` — précision
+
+L'update **prod** (`composer update --no-install --no-scripts`) n'a rien touché : il n'écrit que le
+lock, Flex ne tourne pas. C'est l'update **dev**, via `dcomp.sh` qui ne passe pas `--no-scripts`, qui
+a exécuté les 42 recipes et réintroduit `JavierEguiluz\Bundle\EasyAdminBundle\EasyAdminBundle::class`
+en fin de `bundles.php` ⇒ `cache:clear` en échec sur *Trying to register two bundles with the same
+name "EasyAdminBundle"*. Cas CAUE11 à l'identique.
+
+Le point 6 de la séquence garde donc tout son sens, mais on sait maintenant **après lequel des deux
+updates** il se joue.
+
+### Artefacts de recipes — un qui n'est pas cosmétique
+
+Les 42 recipes ont laissé `compose.yaml`, `compose.override.yaml`, `src/Controller/.gitignore`,
+`src/Entity/.gitignore`, `symfony_dev.lock` — et surtout :
+
+```yaml
+# config/packages/test/doctrine.yaml, posé par la recipe doctrine/doctrine-bundle >=2.3
+doctrine:
+    dbal:
+        dbname: 'main_test%env(default::TEST_TOKEN)%'
+```
+
+Il **détourne la base de test** de l'app vers une base `main_test` inexistante. Le supprimer fait
+partie de la bascule, pas du ménage. `symfony_dev.lock` va au `.gitignore` (comme sur CAUE30).
+
+### `composer_dev.json` — le plus désaligné du parc à ce jour
+
+`name` encore en `dfinfo/cauepilote-caue54` (essaimage), `php ^7.2.15` (l'ancien conteneur
+`nanoninja/php-fpm:7.2.15`), **`doctrine/doctrine-bundle ^1.1`** — exactement le cas CAUE11, le dev
+aurait résolu 1.12.13 contre 2.5.7 en prod — plus `orm 2.7.5` et `common 2.13.3` **épinglés**, et
+`symfony/translation 4.4.30`, `twig-bundle ^4.4`, `twig/extra-bundle ^2.12` en retrait de
+`composer.json`. Tout réaligné.
+
+Un seul écart laissé volontairement : `sendinblue/api-v3-sdk`, présent en dev seul alors que l'app
+tourne en `contact_api_provider: mailchimp`. Le retirer suppose de vérifier
+`services/sendinblue.yaml` du base-bundle — hors périmètre d'une bascule.
+
+`pagerfanta` était **déjà en v2.7.3 des deux côtés** : rien à épingler, contrairement à CAUE38.
+
+### Scan étape 0 et recette
+
+Scan sur l'app + ses **13 bundles installés** : 0 occurrence de `Doctrine\Common\Persistence\`, 0
+`RegistryInterface` Doctrine. Les 10 appels à `getEntityManager()` sont **tous** des faux positifs
+qualifiés par receveur — `EntityRepository` (`$this->`), `QueryBuilder` (`$qb->`),
+`LifecycleEventArgs` (`$args->`) — où la méthode existe toujours en ORM 2.9.6.
+
+Recette depuis le **menu réel**, 74 entités :
+
+| | 200 | 403 | 500 |
+|---|---|---|---|
+| listes | **73** | 1 — `conges_personnel_has_compteur_init`, `list` en `disabled_actions` | 0 |
+| actions `new` | **69** | 5 (permissions) | **0** |
+| actions `edit`, sur enregistrements réels suivis depuis les listes | **66** | 0 | **0** |
+
+Les 8 entités sans `edit` n'exposent pas de lien dans leur liste. Points de recette prioritaires du
+§ 7 vérifiés : pagination (`cc_projet`, « 16 - 30 sur 428 »), recherche (`action=search`, résultats
+non vides sur cc et annuaire), autocomplétion (`action=autocomplete` → JSON d'organismes). Route
+`easyadmin` → `/admin/` (le renommage `zz_` a joué). Suite PHPUnit : **106 tests, 195 assertions, 0
+échec**.
+
+Commit `9898ced` sur la branche `upgrade` de CAUE27.
+
+## 8 quater. CAUE31 — prod1 (2026-09-17)
+
+Deuxième app prod1 après CAUE27, même profil : `php ^7.4` et `config.platform: 7.4` conservés dans
+les deux composer. Lock de prod résolu **sans `--ignore-platform-req`** : 156 packages, aucun hors
+contrat PHP 8.3.
+
+Scan étape 0 **propre** sur l'app et ses 14 bundles installés : 0 `Doctrine\Common\Persistence\`,
+0 `RegistryInterface` Doctrine (les 2 hits sont des `FormRegistryInterface` Symfony), et les 8
+`getEntityManager()` tous faux positifs qualifiés par receveur — `EntityRepository`, `QueryBuilder`,
+`OnFlushEventArgs`.
+
+### Deux pièges nouveaux
+
+**1. Flex dépaquette les metapackages, après un update réussi.** C'est le point à retenir de cette
+app. L'update a résolu et écrit le lock correctement, puis Flex a remplacé dans `composer.json`
+`api-platform/api-pack ^1.2` par `api-platform/core`, `api-platform/doctrine-orm: *`,
+`api-platform/symfony: *`, `nelmio/cors-bundle`, `phpstan/phpdoc-parser` et `symfony/orm-pack: *`,
+`symfony/serializer-pack` par `property-access` / `property-info` / `serializer`, et
+`symfony/twig-pack` par `twig-bundle`. Trois de ces requires arrivent **sans borne haute** :
+`api-platform/doctrine-orm: *` résout en v4, qui exige PHP >= 8.2, et l'update **suivant** échoue.
+
+Le symptôme est déroutant parce qu'il ne se manifeste pas sur le run fautif : le lock produit est
+bon, c'est le `composer.json` laissé derrière qui ne résout plus.
+
+Correctif : retirer les trois requires non bornés et `phpstan/phpdoc-parser`, garder
+`api-platform/core` contraint. On retombe exactement sur la forme des apps déjà basculées
+(CAUE11/27/32/64), qui portent toutes `api-platform/core`, `nelmio/cors-bundle`,
+`symfony/{property-access,property-info,serializer,twig-bundle}` et **aucune** des trois autres.
+Le dépaquetage lui-même se conserve : il ne se rejoue pas, il n'y a plus de pack dans le require.
+
+**2. `autoload-dev` désaligné entre les deux composer.** `composer_dev.json` n'avait pas le mapping
+`Dfinfo\Cauepilote\CongesBundle\Tests\` → `tests/conges-bundle/` que porte `composer.json`.
+Sans effet tant que l'autoloader dev n'est pas régénéré ; l'update dev le re-dumpe depuis
+`composer_dev.json`, et PHPUnit ne démarre plus du tout (*Class "…\AppWebTestCase" not found*).
+À ajouter au « comparer clé par clé » du point 4 : l'alignement porte aussi sur `autoload-dev`.
+
+### Ce qui s'est passé comme prévu
+
+`bundles.php` : doublon `JavierEguiluz\…\EasyAdminBundle` réintroduit en fin de fichier par
+l'update dev, cas CAUE11/CAUE27 à l'identique. Artefacts de recipes : `config/packages/test/doctrine.yaml`
+(base de test détournée), `src/{Controller,Entity}/.gitignore`, `symfony_dev.lock` — supprimés,
+`/symfony_dev.lock` ajouté au `.gitignore`. `config/packages/prod/deprecations.yaml` et
+`config/preload.php` conservés : les apps déjà basculées les ont aussi. Le renommage `zz_` a tenu,
+la route `easyadmin` rend `/admin/`.
+
+### Recette
+
+Depuis le menu réel, 87 entités :
+
+| | 200 | 403 | 500 |
+|---|---|---|---|
+| listes | **83** | 1 — `conges_personnel_has_compteur_init`, `list` en `disabled_actions` | 3 — `conges_demande_*_indiv` sous `dev@df-info.com` (pas de fiche annuaire), **200 sous un vrai collaborateur** |
+| actions `new` | **82** | 5 (permissions) | **0** |
+| actions `edit`, sur enregistrements réels | **75** | 4 | **0** |
+
+Les 8 entités sans `edit` testable sont 4 listes vides et 4 écrans « Mes … » sans lien d'édition.
+⚠ Piège de recette : suivre un lien `action=edit` **sans `id`** depuis une liste vide rend un 500
+(« Impossible to access an attribute "id" on a null variable ») qui n'a rien d'une régression —
+n'extraire que les liens portant un `id=`.
+
+Points prioritaires du § 7 vérifiés : pagination (`base_annuaire_organisme`, 1-15 sur 1791),
+recherche (la requête EA exige `sortField` et `sortDirection`, sinon elle rend `no-results` à tort),
+autocomplétion (JSON d'organismes). PHPUnit : **143 tests, 284 assertions**, bilan strictement
+identique à celui d'avant la bascule, aux mêmes 13 tests rouges préexistants (données GRH
+manquantes, et un test `SessionBuilder` du bundle conges qui suppose une stratégie d'init que
+l'app n'utilise pas).
+
+### Le déploiement a échoué au premier essai — Flex, encore, et sur un autre package
+
+`composer install` en prod a rendu `Class 'Dfinfo\TbiBundle\DfinfoTbiBundle' not found` (`src/Kernel.php:23`), `cache:clear` en code 255, `post-install-cmd` en échec : **app au sol**.
+
+Le fichier portait une ligne `Dfinfo\TbiBundle\DfinfoTbiBundle::class` en fin de `bundles.php`. Ce package est requis par `composer_dev.json` **et pas par `composer.json`** — en prod il n'est pas installé, la migration tbi 1.6 l'ayant retiré. Le contrôle du point 6 avait bien été passé, mais **en greppant les lignes attendues** (`EasyAdmin`, `DoctrineCache`, `JavierEguiluz`) : le doublon documenté a été vu et retiré, cette seconde ligne non.
+
+**L'origine de l'écriture n'est pas établie.** Ce qui l'est : la ligne était absente au début de la session (elle n'est ni dans le commit précédent ni dans le parent du commit de bascule), et elle est présente dans ce dernier. L'hypothèse Flex, spontanée, **ne résiste pas à la vérification** : `BundlesConfigurator::configure()` exige une recipe portant une clé `bundles`, or `dfinfo/tbi-bundle` n'a pas de recipe publique, l'app ne déclare aucun endpoint de recipes privé, `extra.symfony.allow-contrib` est à `false`, et Flex 1.22 n'a aucun enregistrement automatique pour les packages de type `symfony-bundle`. Flex a bien réécrit `bundles.php` pendant l'update dev — la ligne `JavierEguiluz`, elle, vient d'une recipe publique — mais rien ne montre qu'il soit l'auteur de celle-ci.
+
+Leçon : le contrôle de `bundles.php` se fait par un **diff du fichier entier**. Et le vrai facteur de risque n'est pas EasyAdmin en particulier, c'est **tout écart de require entre les deux composer** — un package en dev seul suffit à faire écrire une ligne mortelle en prod.
+
+Correctif : ligne retirée, le diff de `bundles.php` depuis avant la bascule se réduit alors au seul retrait voulu de `DoctrineCacheBundle`. Le `vendor/` de prod était déjà correct, seul le fichier devait remonter.
+
+⚠ **Reste à déployer.** Non commité à ce jour. À trancher avant : `composer.lock` **n'est pas suivi
+par git** sur cette app, alors que le déploiement s'appuie sur un lock versionné.
 
 ## 9. Ce qui reste à vérifier
 
