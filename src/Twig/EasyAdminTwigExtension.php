@@ -15,13 +15,17 @@ use Doctrine\ORM\Mapping\ClassMetadata;
 use EasyCorp\Bundle\EasyAdminBundle\Configuration\ConfigManager;
 use EasyCorp\Bundle\EasyAdminBundle\Router\EasyAdminRouter;
 use Symfony\Component\PropertyAccess\PropertyAccessor;
+use Twig\Environment;
+use Twig\Extension\AbstractExtension;
+use Twig\TwigFilter;
+use Twig\TwigFunction;
 
 /**
  * Defines the filters and functions used to render the bundle's templates.
  *
  * @author Javier Eguiluz <javier.eguiluz@gmail.com>
  */
-class EasyAdminTwigExtension extends \Twig_Extension
+class EasyAdminTwigExtension extends AbstractExtension
 {
     /** @var ConfigManager */
     private $configManager;
@@ -51,16 +55,16 @@ class EasyAdminTwigExtension extends \Twig_Extension
     public function getFunctions()
     {
         return array(
-            new \Twig_SimpleFunction('easyadmin_render_field_for_*_view', array($this, 'renderEntityField'), array('is_safe' => array('html'), 'needs_environment' => true)),
-            new \Twig_SimpleFunction('easyadmin_config', array($this, 'getBackendConfiguration')),
-            new \Twig_SimpleFunction('easyadmin_entity', array($this, 'getEntityConfiguration')),
-            new \Twig_SimpleFunction('easyadmin_path', array($this, 'getEntityPath')),
-            new \Twig_SimpleFunction('easyadmin_action_is_enabled', array($this, 'isActionEnabled')),
-            new \Twig_SimpleFunction('easyadmin_action_is_enabled_for_*_view', array($this, 'isActionEnabled')),
-            new \Twig_SimpleFunction('easyadmin_get_action', array($this, 'getActionConfiguration')),
-            new \Twig_SimpleFunction('easyadmin_get_action_for_*_view', array($this, 'getActionConfiguration')),
-            new \Twig_SimpleFunction('easyadmin_get_actions_for_*_item', array($this, 'getActionsForItem')),
-            new \Twig_SimpleFunction('easyadmin_logout_path', array($this, 'getLogoutPath')),
+            new TwigFunction('easyadmin_render_field_for_*_view', array($this, 'renderEntityField'), array('is_safe' => array('html'), 'needs_environment' => true)),
+            new TwigFunction('easyadmin_config', array($this, 'getBackendConfiguration')),
+            new TwigFunction('easyadmin_entity', array($this, 'getEntityConfiguration')),
+            new TwigFunction('easyadmin_path', array($this, 'getEntityPath')),
+            new TwigFunction('easyadmin_action_is_enabled', array($this, 'isActionEnabled')),
+            new TwigFunction('easyadmin_action_is_enabled_for_*_view', array($this, 'isActionEnabled')),
+            new TwigFunction('easyadmin_get_action', array($this, 'getActionConfiguration')),
+            new TwigFunction('easyadmin_get_action_for_*_view', array($this, 'getActionConfiguration')),
+            new TwigFunction('easyadmin_get_actions_for_*_item', array($this, 'getActionsForItem')),
+            new TwigFunction('easyadmin_logout_path', array($this, 'getLogoutPath')),
         );
     }
 
@@ -70,8 +74,8 @@ class EasyAdminTwigExtension extends \Twig_Extension
     public function getFilters()
     {
         return array(
-            new \Twig_SimpleFilter('easyadmin_truncate', array($this, 'truncateText'), array('needs_environment' => true)),
-            new \Twig_SimpleFilter('easyadmin_urldecode', 'urldecode'),
+            new TwigFilter('easyadmin_truncate', array($this, 'truncateText'), array('needs_environment' => true)),
+            new TwigFilter('easyadmin_urldecode', 'urldecode'),
         );
     }
 
@@ -121,7 +125,7 @@ class EasyAdminTwigExtension extends \Twig_Extension
      * property doesn't exist or its value is not accessible. This ensures that
      * the function never generates a warning or error message when calling it.
      *
-     * @param \Twig_Environment $twig
+     * @param Environment $twig
      * @param string            $view          The view in which the item is being rendered
      * @param string            $entityName    The name of the entity associated with the item
      * @param object            $item          The item which is being rendered
@@ -131,7 +135,7 @@ class EasyAdminTwigExtension extends \Twig_Extension
      *
      * @throws \Exception
      */
-    public function renderEntityField(\Twig_Environment $twig, $view, $entityName, $item, array $fieldMetadata)
+    public function renderEntityField(Environment $twig, $view, $entityName, $item, array $fieldMetadata)
     {
         $entityConfiguration = $this->configManager->getEntityConfig($entityName);
         $hasCustomTemplate = 0 !== strpos($fieldMetadata['template'], '@EasyAdmin/');
@@ -366,7 +370,7 @@ class EasyAdminTwigExtension extends \Twig_Extension
      *
      * @return string
      */
-    public function truncateText(\Twig_Environment $env, $value, $length = 64, $preserve = false, $separator = '...')
+    public function truncateText(Environment $env, $value, $length = 64, $preserve = false, $separator = '...')
     {
         try {
             $value = (string) $value;

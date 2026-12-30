@@ -4,6 +4,26 @@
     xsi:schemaLocation="http://symfony.com/schema/dic/services http://symfony.com/schema/dic/services/services-1.0.xsd">
 
     <services>
+        <!--
+            Symfony 5 : le service locator d'AbstractController resout par TYPE. Sans ces
+            alias classe -> id historique, getSubscribedServices() ne peut pas rattacher
+            les services easyadmin et $this->get() echoue.
+        -->
+        <service id="EasyCorp\Bundle\EasyAdminBundle\Configuration\ConfigManager" alias="easyadmin.config.manager" public="true" />
+        <service id="EasyCorp\Bundle\EasyAdminBundle\Search\Autocomplete" alias="easyadmin.autocomplete" public="true" />
+        <service id="EasyCorp\Bundle\EasyAdminBundle\Search\Paginator" alias="easyadmin.paginator" public="true" />
+        <service id="EasyCorp\Bundle\EasyAdminBundle\Search\QueryBuilder" alias="easyadmin.query_builder" public="true" />
+
+        <!--
+            Symfony 5 : AbstractController est un ServiceSubscriber. Le controleur doit
+            donc etre enregistre comme service (tags controller.service_arguments et
+            container.service_subscriber, poses par l'autoconfiguration), sinon le
+            ControllerResolver leve "has no container set".
+        -->
+        <service id="EasyCorp\Bundle\EasyAdminBundle\Controller\AdminController"
+                 class="EasyCorp\Bundle\EasyAdminBundle\Controller\AdminController"
+                 public="true" autowire="true" autoconfigure="true" />
+
         <service id="easyadmin.cache.manager" class="EasyCorp\Bundle\EasyAdminBundle\Cache\CacheManager" public="true">
             <argument>%easyadmin.cache.dir%</argument>
         </service>
