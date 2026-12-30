@@ -14,23 +14,25 @@ namespace EasyCorp\Bundle\EasyAdminBundle\EventListener;
 use EasyCorp\Bundle\EasyAdminBundle\Exception\BaseException;
 use EasyCorp\Bundle\EasyAdminBundle\Exception\FlattenException;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
-use Symfony\Component\HttpKernel\EventListener\ExceptionListener as BaseExceptionListener;
-use Symfony\Component\HttpKernel\HttpKernelInterface;
-use Symfony\Component\HttpKernel\Kernel;
-use Symfony\Component\HttpKernel\Log\DebugLoggerInterface;
+use Symfony\Component\HttpKernel\EventListener\ErrorListener as BaseErrorListener;
 use Twig\Environment;
 
 /**
  * This listener allows to display customized error pages in the production
  * environment.
  *
+ * Symfony 5 : hérite d'ErrorListener (HttpKernel\EventListener\ExceptionListener a disparu en 5.0). Il n'est
+ * enregistré qu'en prod (EasyAdminExtension le retire en debug) : un conteneur dev ne le compile jamais, d'où
+ * l'importance de compiler le conteneur prod (lint:container --env=prod) avant un déploiement.
+ *
  * @author Javier Eguiluz <javier.eguiluz@gmail.com>
  * @author Maxime Steinhausser <maxime.steinhausser@gmail.com>
  */
-class ExceptionListener extends BaseExceptionListener
+class ExceptionListener extends BaseErrorListener
 {
     /** @var Environment */
     private $twig;
@@ -48,10 +50,7 @@ class ExceptionListener extends BaseExceptionListener
         parent::__construct($controller, $logger);
     }
 
-    /**
-     * @param ExceptionEvent $event
-     */
-    public function onKernelException(ExceptionEvent $event)
+    public function onKernelException(ExceptionEvent $event, string $eventName = null, EventDispatcherInterface $eventDispatcher = null)
     {
         $exception = $event->getThrowable();
         $this->currentEntityName = $event->getRequest()->query->get('entity', null);
@@ -60,12 +59,7 @@ class ExceptionListener extends BaseExceptionListener
             return;
         }
 
-        if (!$this->isLegacySymfony()) {
-            parent::onKernelException($event);
-        } else {
-            $response = $this->legacyOnKernelException($event);
-            $event->setResponse($response);
-        }
+        parent::onKernelException($event, $eventName, $eventDispatcher);
     }
 
     /**
@@ -88,7 +82,7 @@ class ExceptionListener extends BaseExceptionListener
                 ? $this->easyAdminConfig['design']['templates']['layout']
                 : '@EasyAdmin/default/layout.html.twig');
 
-        return Response::create($this->twig->render($exceptionTemplatePath, array(
+        return new Response($this->twig->render($exceptionTemplatePath, array(
             'exception' => $exception,
             'layout_template_path' => $exceptionLayoutTemplatePath,
         )), $exception->getStatusCode());
@@ -97,10 +91,10 @@ class ExceptionListener extends BaseExceptionListener
     /**
      * {@inheritdoc}
      */
-    protected function logException(\Exception $exception, $message, $original = true)
+    protected function logException(\Throwable $exception, string $message, string $logLevel = null): void
     {
         if (!$exception instanceof BaseException) {
-            parent::logException($exception, $message, $original);
+            parent::logException($exception, $message, $logLevel);
 
             return;
         }
@@ -117,87 +111,12 @@ class ExceptionListener extends BaseExceptionListener
     /**
      * {@inheritdoc}
      */
-    protected function duplicateRequest(\Exception $exception, Request $request)
+    protected function duplicateRequest(\Throwable $exception, Request $request): Request
     {
-        if (!$this->isLegacySymfony()) {
-            $request = parent::duplicateRequest($exception, $request);
-        } else {
-            $request = $this->legacyDuplicateRequest($request);
-        }
-
+        $request = parent::duplicateRequest($exception, $request);
         $request->attributes->set('exception', FlattenException::create($exception));
 
         return $request;
-    }
-
-    /**
-     * Utility method needed for BC reasons with Symfony 2.3
-     * Code copied from Symfony\Component\HttpKernel\EventListener\ExceptionListener
-     *
-     * @param ExceptionEvent $event
-     *
-     * @return Response
-     *
-     * @throws \Exception
-     */
-    private function legacyOnKernelException(ExceptionEvent $event)
-    {
-        $exception = $event->getThrowable();
-
-        $this->logException($exception, sprintf('Uncaught PHP Exception %s: "%s" at %s line %s', get_class($exception), $exception->getMessage(), $exception->getFile(), $exception->getLine()));
-
-        $request = $this->duplicateRequest($exception, $event->getRequest());
-
-        try {
-            return $event->getKernel()->handle($request, HttpKernelInterface::SUB_REQUEST, false);
-        } catch (\Exception $e) {
-            $this->logException($e, sprintf('Exception thrown when handling an exception (%s: %s at %s line %s)', get_class($e), $e->getMessage(), $e->getFile(), $e->getLine()));
-
-            $wrapper = $e;
-
-            while ($prev = $wrapper->getPrevious()) {
-                if ($exception === $wrapper = $prev) {
-                    throw $e;
-                }
-            }
-
-            $prev = new \ReflectionProperty('Exception', 'previous');
-            $prev->setAccessible(true);
-            $prev->setValue($wrapper, $exception);
-
-            throw $e;
-        }
-    }
-
-    /**
-     * Utility method needed for BC reasons with Symfony 2.3
-     * Code copied from Symfony\Component\HttpKernel\EventListener\ExceptionListener.
-     *
-     * @param Request $request
-     *
-     * @return Request
-     */
-    private function legacyDuplicateRequest(Request $request)
-    {
-        $attributes = array(
-            '_controller' => $this->controller,
-            'logger' => $this->logger instanceof DebugLoggerInterface ? $this->logger : null,
-            'format' => $request->getRequestFormat(),
-        );
-        $request = $request->duplicate(null, null, $attributes);
-        $request->setMethod('GET');
-
-        return $request;
-    }
-
-    /**
-     * Returns true if Symfony version is considered legacy (e.g. 2.3)
-     *
-     * @return bool
-     */
-    private function isLegacySymfony()
-    {
-        return 2 === Kernel::MAJOR_VERSION && 3 === Kernel::MINOR_VERSION;
     }
 }
 
